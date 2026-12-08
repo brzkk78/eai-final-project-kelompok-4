@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pendaftaran Workshop · Kelompok 4</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <section id="login-view" class="auth-shell">
+    <form id="login-form" class="auth-card" autocomplete="on">
+      <p class="eyebrow">Final Project EAI · Kelompok 4</p>
+      <h1>Pendaftaran Workshop</h1>
+      <p class="muted">Masuk sebagai peserta untuk melihat sesi dan mendaftar.</p>
+      <label>Username
+        <input id="login-username" name="username" value="peserta" required />
+      </label>
+      <label>Password
+        <input id="login-password" name="password" type="password" value="peserta123" required />
+      </label>
+      <button type="submit" class="primary">Masuk</button>
+      <p class="hint">Akun demo mengikuti README (default: peserta / peserta123).</p>
+      <p id="login-error" class="error hidden"></p>
+    </form>
+  </section>
+
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Aplikasi A · Peserta</p>
+        <h1>Pendaftaran Workshop</h1>
+      </div>
+      <div class="topbar-right">
+        <span id="whoami" class="pill"></span>
+        <button id="logout-btn" class="ghost">Keluar</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="banner" class="banner hidden" role="status"></div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Katalog Sesi</h2>
+            <p class="muted small">Data diambil backend A dari REST <code>GET /v1/sessions</code> milik B.</p>
+          </div>
+          <button id="refresh-btn" class="ghost">Muat ulang</button>
+        </div>
+        <div id="sessions" class="session-grid">
+          <p class="muted">Memuat katalog…</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Pendaftaran Saya</h2>
+            <p class="muted small">Status diperbarui dari event Kafka. UI polling tiap 3 detik.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Sesi</th><th>Peserta</th><th>Kursi</th><th>Status</th><th>Diperbarui</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="registrations-body">
+              <tr><td colspan="6" class="muted">Belum ada pendaftaran.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="panel-head">
+        <h2 id="modal-title">Konfirmasi Pendaftaran</h2>
+        <button class="ghost" data-close="modal">Tutup</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="detail" class="modal hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div class="panel-head">
+        <h2 id="detail-title">Detail Pendaftaran</h2>
+        <button class="ghost" data-close="detail">Tutup</button>
+      </div>
+      <div id="detail-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

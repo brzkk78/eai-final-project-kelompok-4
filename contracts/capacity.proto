@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package workshop.v1;
+
+// Layanan gRPC milik Aplikasi B (Pengelola Peserta).
+// Dipakai Aplikasi A untuk pre-check kapasitas sebelum menerbitkan command.
+service SessionService {
+  rpc CheckSessionCapacity (CheckSessionCapacityRequest) returns (CheckSessionCapacityResponse);
+}
+
+message CheckSessionCapacityRequest {
+  string session_id = 1;
+  int32 seats = 2;
+}
+
+message CheckSessionCapacityResponse {
+  string session_id = 1;
+  bool session_found = 2;
+  bool available = 3;
+  int32 capacity = 4;
+  int32 used = 5;
+  int32 remaining = 6;
+  // Snapshot untuk ditampilkan di A tanpa perlu panggilan REST tambahan.
+  string session_title = 7;
+  string starts_at = 8;
+  string ends_at = 9;
+}

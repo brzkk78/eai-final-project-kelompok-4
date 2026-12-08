@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pengelola Peserta Workshop · Kelompok 4</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <section id="login-view" class="auth-shell">
+    <form id="login-form" class="auth-card">
+      <p class="eyebrow">Final Project EAI · Kelompok 4</p>
+      <h1>Pengelola Peserta</h1>
+      <p class="muted">Masuk sebagai operator untuk memproses antrean dan daftar hadir.</p>
+      <label>Username
+        <input id="login-username" value="operator" required />
+      </label>
+      <label>Password
+        <input id="login-password" type="password" value="operator123" required />
+      </label>
+      <button type="submit" class="primary">Masuk</button>
+      <p class="hint">Akun demo mengikuti README (default: operator / operator123).</p>
+      <p id="login-error" class="error hidden"></p>
+    </form>
+  </section>
+
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Aplikasi B · Operator</p>
+        <h1>Pengelola Peserta Workshop</h1>
+      </div>
+      <div class="topbar-right">
+        <span id="whoami" class="pill"></span>
+        <button id="logout-btn" class="ghost">Keluar</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="banner" class="banner hidden" role="status"></div>
+
+      <nav class="tabs">
+        <button class="tab active" data-tab="queue">Antrean</button>
+        <button class="tab" data-tab="sessions">Sesi &amp; Daftar Hadir</button>
+        <button class="tab" data-tab="ops">Ringkasan &amp; Operasional</button>
+      </nav>
+
+      <section id="tab-queue" class="tab-panel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Antrean Pendaftaran</h2>
+              <p class="muted small">Hasil pemrosesan command RabbitMQ. Polling 4 detik.</p>
+            </div>
+            <div class="row">
+              <select id="queue-filter" aria-label="Filter status">
+                <option value="">Semua status</option>
+                <option value="REGISTERED">Terdaftar</option>
+                <option value="ATTENDED">Hadir</option>
+                <option value="REJECTED">Ditolak</option>
+              </select>
+              <button id="queue-refresh" class="ghost">Muat ulang</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Peserta</th><th>Sesi</th><th>Kursi</th><th>Status</th><th>Diperbarui</th><th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="queue-body">
+                <tr><td colspan="6" class="muted">Memuat antrean…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-sessions" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Kapasitas Sesi</h2>
+              <p class="muted small">Sumber kebenaran kapasitas ada di B. Pilih sesi untuk melihat daftar hadir.</p>
+            </div>
+            <button id="sessions-refresh" class="ghost">Muat ulang</button>
+          </div>
+          <div id="session-cards" class="session-grid">
+            <p class="muted">Memuat sesi…</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="attendance-title">Daftar Hadir</h2>
+              <p class="muted small" id="attendance-subtitle">Pilih salah satu sesi di atas.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Peserta</th><th>Email</th><th>Kursi</th><th>Status</th><th>Hadir pada</th><th>Aksi</th></tr>
+              </thead>
+              <tbody id="attendance-body">
+                <tr><td colspan="6" class="muted">Belum ada sesi dipilih.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-ops" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Ringkasan Operasional</h2>
+              <p class="muted small">Angka dihitung langsung dari database B.</p>
+            </div>
+            <button id="ops-refresh" class="ghost">Muat ulang</button>
+          </div>
+          <div id="summary-cards" class="stat-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Kontrol Worker</h2>
+              <p class="muted small">Pause hanya menahan consumer RabbitMQ; API B tetap melayani.</p>
+            </div>
+            <div class="row">
+              <button id="pause-btn" class="danger">Pause worker</button>
+              <button id="resume-btn" class="success">Resume worker</button>
+            </div>
+          </div>
+          <div id="worker-status" class="muted">Memuat status…</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Pesan Gagal (Command)</h2>
+              <p class="muted small">Disimpan sebelum ACK; replay manual oleh operator.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Waktu</th><th>Message ID</th><th>Alasan</th><th>Attempt</th><th>Replay</th></tr>
+              </thead>
+              <tbody id="failed-body">
+                <tr><td colspan="5" class="muted">Tidak ada pesan gagal.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Outbox Event Gagal</h2>
+              <p class="muted small">Event yang gagal dikirim ke Kafka; retry mengembalikan ke PENDING.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Waktu</th><th>Event ID</th><th>Aggregate</th><th>Attempt</th><th>Error</th><th>Retry</th></tr>
+              </thead>
+              <tbody id="outbox-body">
+                <tr><td colspan="6" class="muted">Tidak ada outbox gagal.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="detail" class="modal hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div class="panel-head">
+        <h2 id="detail-title">Detail Registrasi</h2>
+        <button class="ghost" data-close="detail">Tutup</button>
+      </div>
+      <div id="detail-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

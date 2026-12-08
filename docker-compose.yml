@@ -1,0 +1,133 @@
+name: eai-final-group4
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-eai}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-eai-secret-change-me}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  kafka:
+    image: apache/kafka:3.7.1
+    hostname: kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+
+  a-api:
+    build:
+      context: .
+      dockerfile: app-a/Dockerfile
+    environment: &a-env
+      A_DB_PATH: /data/app_a.db
+      B_BASE_URL: http://b-api:8001
+      B_GRPC_TARGET: b-api:50051
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-demo-service-token-change-me}
+      AUTH_SECRET: ${AUTH_SECRET:-demo-auth-secret-change-me}
+      PARTICIPANT_USER: ${PARTICIPANT_USER:-peserta}
+      PARTICIPANT_PASSWORD: ${PARTICIPANT_PASSWORD:-peserta123}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-eai}:${RABBITMQ_PASSWORD:-eai-secret-change-me}@rabbitmq:5672/
+      KAFKA_BOOTSTRAP: kafka:9092
+    ports:
+      - "8000:8000"
+    volumes:
+      - a-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
+
+  a-worker:
+    build:
+      context: .
+      dockerfile: app-a/Dockerfile
+    command: ["python", "-m", "app.worker"]
+    environment: *a-env
+    volumes:
+      - a-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  b-api:
+    build:
+      context: .
+      dockerfile: app-b/Dockerfile
+    environment: &b-env
+      B_DB_PATH: /data/app_b.db
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-demo-service-token-change-me}
+      AUTH_SECRET: ${AUTH_SECRET:-demo-auth-secret-change-me}
+      OPERATOR_USER: ${OPERATOR_USER:-operator}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator123}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-eai}:${RABBITMQ_PASSWORD:-eai-secret-change-me}@rabbitmq:5672/
+      KAFKA_BOOTSTRAP: kafka:9092
+    ports:
+      - "8001:8001"
+      - "50051:50051"
+    volumes:
+      - b-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
+
+  b-worker:
+    build:
+      context: .
+      dockerfile: app-b/Dockerfile
+    command: ["python", "-m", "app.worker"]
+    environment: *b-env
+    volumes:
+      - b-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  a-data:
+  b-data:
+  rabbitmq-data:
+  kafka-data:

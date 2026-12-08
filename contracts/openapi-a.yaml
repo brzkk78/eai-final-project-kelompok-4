@@ -1,0 +1,293 @@
+openapi: 3.0.3
+info:
+  title: Aplikasi A — Pendaftaran Workshop (API peserta)
+  version: 1.0.0
+  description: |
+    API untuk UI peserta. A memanggil B melalui REST (`GET /v1/sessions`) dan gRPC
+    (`CheckSessionCapacity`), lalu menyimpan registrasi PENDING + command outbox.
+    Pesan error aplikasi selalu berbentuk `{"detail": {"code": ..., "message": ...}}`.
+servers:
+  - url: http://localhost:8000
+tags:
+  - name: auth
+  - name: catalog
+  - name: registrations
+  - name: health
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      summary: Health check A
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  app: { type: string, example: app-a }
+                  time: { type: string, format: date-time }
+  /api/login:
+    post:
+      tags: [auth]
+      summary: Login peserta (akun demo dari .env)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Token diterbitkan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, example: bearer }
+                  role: { type: string, example: participant }
+                  display_name: { type: string }
+                  email: { type: string, format: email }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/sessions:
+    get:
+      tags: [catalog]
+      summary: Katalog sesi (A memanggil REST B)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar sesi dari B
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          description: Respons B tidak sesuai kontrak
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: B timeout/tidak tersedia
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/registrations:
+    post:
+      tags: [registrations]
+      summary: Kirim pendaftaran (pre-check gRPC, simpan PENDING + outbox)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Correlation-Id
+          required: false
+          schema: { type: string }
+          description: Opsional; bila kosong A membuat UUID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRegistrationRequest"
+      responses:
+        "202":
+          description: Diterima dan menunggu diproses B
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRegistrationResponse"
+        "400":
+          description: Permintaan kapasitas tidak valid (gRPC INVALID_ARGUMENT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Sesi tidak ditemukan (gRPC NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Kapasitas tidak tersedia menurut pre-check gRPC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: gRPC gagal (UNAVAILABLE/DEADLINE_EXCEEDED); memuat `grpc_code`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [registrations]
+      summary: Daftar registrasi milik peserta
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar registrasi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Registration"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/registrations/{registration_id}:
+    get:
+      tags: [registrations]
+      summary: Detail registrasi + timeline (read model dari event Kafka)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: registration_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Detail dan timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration:
+                    $ref: "#/components/schemas/Registration"
+                  timeline:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TimelineEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Tidak ditemukan / bukan milik peserta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token HMAC dari `POST /api/login` dengan role `participant`.
+  responses:
+    Unauthorized:
+      description: Token tidak ada/tidak valid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Role tidak sesuai
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+    Session:
+      type: object
+      properties:
+        id: { type: string, example: sesi-01 }
+        title: { type: string }
+        speaker: { type: string }
+        room: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        capacity: { type: integer }
+        status: { type: string, enum: [OPEN, CLOSED] }
+        used_seats: { type: integer }
+        remaining_seats: { type: integer }
+        attended_seats: { type: integer }
+        registered_count: { type: integer }
+        attended_count: { type: integer }
+        rejected_count: { type: integer }
+    CreateRegistrationRequest:
+      type: object
+      required: [session_id, participant_name, participant_email, seats]
+      properties:
+        session_id: { type: string, maxLength: 64 }
+        participant_name: { type: string, minLength: 2, maxLength: 120 }
+        participant_email:
+          type: string
+          format: email
+          pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        seats: { type: integer, minimum: 1, maximum: 4 }
+    CreateRegistrationResponse:
+      type: object
+      properties:
+        transaction_id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING] }
+        correlation_id: { type: string }
+        message: { type: string }
+    Registration:
+      type: object
+      properties:
+        id: { type: string }
+        session_id: { type: string }
+        session_title: { type: string }
+        session_starts_at: { type: string, format: date-time, nullable: true }
+        participant_name: { type: string }
+        participant_email: { type: string, format: email }
+        seats: { type: integer }
+        status:
+          type: string
+          enum: [PENDING, REGISTERED, REJECTED, ATTENDED, FAILED]
+        reason: { type: string, nullable: true }
+        aggregate_version: { type: integer }
+        correlation_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TimelineEntry:
+      type: object
+      properties:
+        event_id: { type: string }
+        aggregate_version: { type: integer }
+        status: { type: string }
+        note: { type: string, nullable: true }
+        occurred_at: { type: string, format: date-time, nullable: true }
+        recorded_at: { type: string, format: date-time }
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            grpc_code: { type: string }
+            remaining: { type: integer }

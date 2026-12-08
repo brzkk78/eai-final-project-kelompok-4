@@ -1,0 +1,565 @@
+openapi: 3.0.3
+info:
+  title: Aplikasi B — Pengelola Peserta (API operator)
+  version: 1.0.0
+  description: |
+    API B: sumber kebenaran sesi/registrasi. Endpoint `/v1/sessions` memakai service token
+    (`X-Service-Token`) untuk A; endpoint `/api/*` selain login memakai bearer token operator.
+    Pesan error berbentuk `{"detail": {"code": ..., "message": ...}}`.
+servers:
+  - url: http://localhost:8001
+tags:
+  - name: health
+  - name: auth
+  - name: service
+  - name: operator
+  - name: operations
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      summary: Health check B
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  app: { type: string, example: app-b }
+                  time: { type: string, format: date-time }
+  /api/login:
+    post:
+      tags: [auth]
+      summary: Login operator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Token operator
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, example: bearer }
+                  role: { type: string, example: operator }
+                  display_name: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/sessions:
+    get:
+      tags: [service]
+      summary: Kontrak REST untuk Aplikasi A
+      security:
+        - serviceToken: []
+      responses:
+        "200":
+          description: Daftar sesi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/sessions:
+    get:
+      tags: [operator]
+      summary: Daftar sesi (UI operator)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar sesi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/sessions/{session_id}/attendance:
+    get:
+      tags: [operator]
+      summary: Daftar hadir per sesi
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: session_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sesi dan registrasinya
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: "#/components/schemas/Session"
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Registration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Sesi tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/queue:
+    get:
+      tags: [operator]
+      summary: Antrean registrasi
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          required: false
+          schema: { type: string, enum: [REGISTERED, REJECTED, ATTENDED] }
+        - in: query
+          name: session_id
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Daftar registrasi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Registration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/registrations/{registration_id}:
+    get:
+      tags: [operator]
+      summary: Detail registrasi dan riwayat event outbox
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: registration_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration:
+                    $ref: "#/components/schemas/Registration"
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EventRecord"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/registrations/{registration_id}/attend:
+    post:
+      tags: [operator]
+      summary: Tandai hadir (REGISTERED → ATTENDED)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: registration_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Registrasi terbaru
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration:
+                    $ref: "#/components/schemas/Registration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Registrasi tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Transisi status tidak diizinkan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/registrations/{registration_id}/reject:
+    post:
+      tags: [operator]
+      summary: Tolak registrasi (REGISTERED → REJECTED)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: registration_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, nullable: true }
+      responses:
+        "200":
+          description: Registrasi terbaru
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration:
+                    $ref: "#/components/schemas/Registration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Registrasi tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Transisi status tidak diizinkan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/summary:
+    get:
+      tags: [operator]
+      summary: Ringkasan registrasi, sesi, dan kursi
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Ringkasan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Summary"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/worker/status:
+    get:
+      tags: [operations]
+      summary: Status worker, outbox, dan pesan gagal
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerStatus"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/worker/pause:
+    post:
+      tags: [operations]
+      summary: Jeda consumer RabbitMQ (API tetap melayani)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Status terbaru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerStatus"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/worker/resume:
+    post:
+      tags: [operations]
+      summary: Lanjutkan consumer RabbitMQ
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Status terbaru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerStatus"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/failed:
+    get:
+      tags: [operations]
+      summary: Daftar command gagal (kontrak invalid / retry habis)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar pesan gagal
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FailedMessage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/failed/{failed_id}/replay:
+    post:
+      tags: [operations]
+      summary: Replay manual command gagal (message_id asli, tetap dedup)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: failed_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Diterbitkan ulang
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: replayed }
+                  failed_id: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Pesan gagal tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Sudah pernah di-replay
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Broker gagal menerima replay
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/outbox:
+    get:
+      tags: [operations]
+      summary: Daftar event outbox yang gagal terkirim ke Kafka
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar outbox gagal
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FailedOutboxEvent"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/outbox/{event_id}/retry:
+    post:
+      tags: [operations]
+      summary: Kembalikan event FAILED ke PENDING
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: event_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Dijadwalkan ulang
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: PENDING }
+                  event_id: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token HMAC dari `POST /api/login`, role `operator`.
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-Service-Token
+      description: Token layanan bersama A↔B, dibaca dari `.env` (`SERVICE_TOKEN`).
+  responses:
+    Unauthorized:
+      description: Token tidak ada/tidak valid
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Forbidden:
+      description: Role tidak sesuai (butuh operator)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+    Session:
+      type: object
+      properties:
+        id: { type: string, example: sesi-01 }
+        title: { type: string }
+        speaker: { type: string }
+        room: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        capacity: { type: integer }
+        status: { type: string, enum: [OPEN, CLOSED] }
+        used_seats: { type: integer }
+        remaining_seats: { type: integer }
+        attended_seats: { type: integer }
+        registered_count: { type: integer }
+        attended_count: { type: integer }
+        rejected_count: { type: integer }
+    Registration:
+      type: object
+      properties:
+        id: { type: string }
+        session_id: { type: string }
+        session_title: { type: string }
+        session_starts_at: { type: string, format: date-time, nullable: true }
+        session_capacity: { type: integer, nullable: true }
+        participant_name: { type: string }
+        participant_email: { type: string, format: email }
+        seats: { type: integer }
+        status: { type: string, enum: [REGISTERED, REJECTED, ATTENDED] }
+        reason: { type: string, nullable: true }
+        aggregate_version: { type: integer }
+        transaction_id: { type: string }
+        correlation_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        attended_at: { type: string, format: date-time, nullable: true }
+    EventRecord:
+      type: object
+      properties:
+        event_id: { type: string }
+        aggregate_version: { type: integer }
+        event_type: { type: string, example: registration.status.changed }
+        status: { type: string, enum: [PENDING, SENT, FAILED] }
+        created_at: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time, nullable: true }
+        payload:
+          type: object
+          nullable: true
+    Summary:
+      type: object
+      properties:
+        registrations:
+          type: object
+          properties:
+            total: { type: integer }
+            registered: { type: integer }
+            attended: { type: integer }
+            rejected: { type: integer }
+        sessions:
+          type: object
+          properties:
+            total: { type: integer }
+            open: { type: integer }
+        seats:
+          type: object
+          properties:
+            capacity: { type: integer }
+            used: { type: integer }
+    WorkerStatus:
+      type: object
+      properties:
+        paused: { type: boolean }
+        paused_updated_at: { type: string, format: date-time, nullable: true }
+        pending_events: { type: integer }
+        failed_events: { type: integer }
+        failed_commands: { type: integer }
+        processed_commands: { type: integer }
+        last_processed_at: { type: string, format: date-time, nullable: true }
+    FailedMessage:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string, example: rabbitmq }
+        message_id: { type: string, nullable: true }
+        message_type: { type: string, nullable: true, example: RegisterParticipant }
+        attempts: { type: integer }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        replayed_at: { type: string, format: date-time, nullable: true }
+    FailedOutboxEvent:
+      type: object
+      properties:
+        event_id: { type: string }
+        aggregate_id: { type: string }
+        aggregate_version: { type: integer }
+        event_type: { type: string }
+        attempts: { type: integer }
+        last_error: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
