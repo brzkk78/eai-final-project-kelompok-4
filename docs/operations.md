@@ -1,35 +1,54 @@
 # Panduan Operasi
 
-Semua perintah dijalankan dari root repo (tempat `docker-compose.yml`).
+Semua perintah dijalankan dari root repo (tempat `compose.yaml`).
 
 ## 1. Startup
 
 ```bash
 cp .env.example .env
-# isi SERVICE_TOKEN, AUTH_SECRET, RABBITMQ_PASSWORD, akun demo
-docker compose up --build -d
+docker compose config --quiet
+docker compose up -d --build
 docker compose ps
+docker compose logs --tail 100
 ```
 
-Tunggu sampai `rabbitmq` dan `kafka` sehat; `a-api`/`b-api` lalu dapat menerima trafik.
-Build pertama meng-generate stub gRPC di dalam image.
+`.env.example` berisi kredensial demo lokal yang langsung bisa dipakai; ganti `SERVICE_TOKEN`,
+`AUTH_SECRET`, dan `RABBITMQ_PASSWORD` untuk pemakaian nyata. Build pertama meng-generate stub
+gRPC di dalam image dan mengunduh image/dependency (butuh internet).
 
-Verifikasi cepat:
+### Kriteria sistem siap
+
+Tunggu sampai `rabbitmq`, `kafka`, `a-api`, dan `b-api` berstatus `healthy` di `docker compose ps`,
+lalu verifikasi broker, API, dan worker:
 
 ```bash
 curl -s localhost:8000/healthz
 curl -s localhost:8001/healthz
 docker compose exec rabbitmq rabbitmq-diagnostics -q ping
+docker compose exec rabbitmq rabbitmqctl list_queues name messages consumers
 docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker compose logs --tail 100 a-worker b-worker
 ```
+
+Sistem siap jika:
+- kedua `/healthz` mengembalikan `status: ok`;
+- `rabbitmq-diagnostics -q ping` mengembalikan `Pong`;
+- queue `b.registration.commands` punya `consumers = 1` (worker B aktif dan tidak dijeda);
+- log `a-worker`/`b-worker` memuat `terhubung` (RabbitMQ/Kafka) dan `worker aktif`;
+- di UI B → **Ringkasan & Operasional**, kontrol worker menampilkan status dan jumlah command diproses.
+
+API sengaja tetap hidup walau broker belum siap; worker/dispatcher melakukan retry koneksi
+dengan jeda beberapa detik sampai broker tersedia.
 
 | URL | Kegunaan |
 |---|---|
 | http://localhost:8000 | UI peserta |
 | http://localhost:8001 | UI operator |
-| http://localhost:15672 | RabbitMQ management |
-| localhost:50051 | gRPC B |
-| localhost:29092 | Kafka dari host |
+| http://localhost:8000/docs dan :8001/docs | OpenAPI |
+| http://localhost:15672 | RabbitMQ management (default demo `admin`/`admin`) |
+| http://localhost:8080 | Kafka UI |
+| localhost:50051 | gRPC B dari host (`b-api:50051` di network Compose) |
+| localhost:29092 | Kafka dari host (`kafka:9092` di network Compose) |
 
 ## 2. Log dan status
 
@@ -42,15 +61,33 @@ docker compose ps
 Status worker (pause, outbox pending/failed) tersedia di tab **Ringkasan & Operasional** UI B
 atau `GET /api/worker/status` (butuh token operator).
 
-## 3. Shutdown
+## 3. Shutdown, restart, dan reset data demo
 
 ```bash
-docker compose stop            # hentikan container, data tetap
-docker compose down            # hapus container & network, volume tetap
-docker compose down -v         # PERINGATAN: menghapus volume database/broker
+docker compose stop            # hentikan container, data/volume tetap
+docker compose start           # nyalakan lagi
+docker compose restart a-api a-worker b-api b-worker
 ```
 
-Jangan memakai `down -v` kecuali memang ingin memulai demo dari nol.
+- Untuk perubahan image/config: `docker compose up -d --build`.
+- Untuk menerapkan perubahan `.env` ke container yang sudah ada:
+  `docker compose up -d --force-recreate a-api a-worker b-api b-worker`.
+- **Jangan** memakai `docker compose down -v` sebagai shutdown rutin: perintah itu menghapus volume
+  `a-data`, `b-data`, `rabbitmq-data`, `kafka-data`.
+- **Reset data demo secara eksplisit** hanya jika memang diinginkan: backup dulu (bagian 9),
+  lalu hentikan dan hapus volume secara sadar:
+  ```bash
+  docker compose down -v
+  docker compose up -d --build   # seed.py B mengisi ulang fixture sintetis
+  ```
+- Untuk uji fresh clone tanpa menyentuh volume pekerjaan utama, gunakan nama project Compose baru:
+  ```bash
+  docker compose stop
+  docker compose -p eai-fresh-clone up -d --build
+  # selesai uji:
+  docker compose -p eai-fresh-clone down -v   # hanya volume uji baru
+  docker compose start
+  ```
 
 ## 4. Pause / resume worker B
 
@@ -165,14 +202,14 @@ antrean UI, dan status outbox.
 
 ```bash
 git fetch --tags
-git checkout v1.0.0
+git checkout final-v1.0     # atau v1.0.0 untuk rilis awal
 docker compose up --build -d
 ```
 
 Skema SQLite kompatibel selama kolom/tabel bersifat aditif; tetap lakukan backup sebelum rollback.
 Karena tidak ada migrasi destruktif, DB hasil versi lebih baru tetap terbaca.
-Jika perlu mulai bersih: hentikan service, hapus volume data terkait, lalu start ulang (seed B berjalan
-otomatis saat tabel sesi kosong).
+Jika perlu mulai bersih: hentikan service, backup, lalu reset eksplisit seperti bagian 3
+(seed B berjalan otomatis saat tabel sesi kosong).
 
 ## 11. Virtual environment dan file yang tidak di-commit
 
@@ -184,10 +221,15 @@ otomatis saat tabel sesi kosong).
 
 | Gejala | Periksa | Tindakan |
 |---|---|---|
+| `docker: command not found` di macOS | PATH Docker Desktop | `export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"` atau aktifkan Docker Desktop CLI di Settings |
 | UI A gagal memuat katalog | `docker compose ps`, log `b-api` | pastikan B sehat; A menampilkan `catalog_unavailable` bila B mati |
 | Submit gagal `capacity_check_unavailable` | log `b-api`, port 50051 | pastikan gRPC server hidup; cek `grpc_code` |
-| Pesan tetap `PENDING` di A | `b-worker` status, jumlah antrean RabbitMQ | start/resume worker; cek pause di UI B |
+| Pesan tetap `PENDING` di A | status `b-worker`, jumlah antrean RabbitMQ | start/resume worker; cek pause di UI B; pastikan `consumers=1` |
+| Worker log `ACCESS_REFUSED` | user/password RabbitMQ | samakan `.env` dengan user broker; setelah mengubah `.env`, `docker compose up -d --force-recreate a-api a-worker b-api b-worker` (volume RabbitMQ lama menyimpan user lama) |
+| Perubahan `.env` tidak berefek | env container lama | `docker compose up -d --force-recreate <service>` |
+| Perubahan UI/CSS tidak muncul | cache browser / image lama | `docker compose up -d --build b-api` atau `a-api`, lalu hard refresh (`Cmd+Shift+R`) |
 | Pesan masuk `failed_messages` | isi `last_error` | perbaiki kontrak atau replay manual |
 | Event tidak sampai ke A | `GET /api/outbox` B, log `b-worker` | retry outbox; cek Kafka sehat |
 | Login 401 | `.env` vs kredensial | login demo: `peserta/peserta123`, `operator/operator123` |
-| RabbitMQ menolak koneksi | user/password | gunakan user dari `.env` (default `eai`), bukan `guest` |
+| RabbitMQ menolak koneksi | user/password | gunakan user dari `.env` (default `admin`), bukan `guest` |
+| Port host bentrok | `docker compose ps`, port terpakai | hentikan stack lain atau set `A_API_PORT`/`B_API_PORT`/`RABBITMQ_AMQP_PORT`/`KAFKA_HOST_PORT` dst. di `.env` |

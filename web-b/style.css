@@ -288,6 +288,20 @@ code {
 .worker-line { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: 0.9rem; }
 .worker-line strong { font-weight: 700; }
 
+.session-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem 1rem;
+}
+.session-form .form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.session-form .form-actions .error { margin: 0; }
+
 .action-group { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .small-btn { padding: 0.35rem 0.65rem; font-size: 0.8rem; }
 .event-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }

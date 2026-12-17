@@ -1,7 +1,8 @@
 import hmac
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import messaging, repository, service
 from .auth import create_token, verify_token
@@ -16,6 +17,25 @@ class LoginRequest(BaseModel):
 
 class RejectRequest(BaseModel):
     reason: str | None = None
+
+
+class SessionCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=140)
+    speaker: str = Field(min_length=2, max_length=120)
+    room: str = Field(min_length=1, max_length=60)
+    starts_at: datetime
+    ends_at: datetime
+    capacity: int = Field(ge=1, le=500)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _iso_z(value: datetime) -> str:
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _operator_dependency(settings: Settings):
@@ -92,6 +112,28 @@ def build_router(settings: Settings) -> APIRouter:
     @router.get("/api/sessions")
     async def api_sessions(user=Depends(require_operator)):
         return {"items": await repository.list_sessions(settings.db_path)}
+
+    @router.post("/api/sessions", status_code=201)
+    async def create_session(body: SessionCreate, user=Depends(require_operator)):
+        starts_at = _as_utc(body.starts_at)
+        ends_at = _as_utc(body.ends_at)
+        if ends_at <= starts_at:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "invalid_time_range",
+                    "message": "Waktu selesai harus setelah waktu mulai",
+                },
+            )
+        return await repository.create_session(
+            settings.db_path,
+            title=body.title.strip(),
+            speaker=body.speaker.strip(),
+            room=body.room.strip(),
+            starts_at=_iso_z(starts_at),
+            ends_at=_iso_z(ends_at),
+            capacity=body.capacity,
+        )
 
     @router.get("/api/sessions/{session_id}/attendance")
     async def session_attendance(session_id: str, user=Depends(require_operator)):

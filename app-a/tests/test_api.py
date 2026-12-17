@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 
-STATIC_DIR = pathlib.Path(__file__).resolve().parents[1] / "static"
+STATIC_DIR = pathlib.Path(__file__).resolve().parents[2] / "web-a"
 
 
 def make_settings(tmp_path):

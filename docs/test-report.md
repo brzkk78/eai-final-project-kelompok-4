@@ -2,30 +2,34 @@
 
 ## 1. Lingkup
 
-- **Unit/integration test aplikasi** (tanpa broker): kontrak command/event, aturan kapasitas,
+- **Unit/integration test aplikasi (tanpa broker)**: kontrak command/event, aturan kapasitas,
   transisi status, idempotensi inbox, dedup event, version guard, retry/backoff, pengaturan pause,
-  guard autentikasi/otorisasi, serta pemetaan error REST upstream.
-- **Integrasi broker** (RabbitMQ, Kafka) tidak dijalankan di unit test; dibuktikan lewat skenario demo
-  Docker Compose karena membutuhkan broker nyata dan dua proses worker.
+  guard autentikasi/otorisasi, endpoint tambah workshop operator, serta pemetaan error REST upstream.
+- **Integrasi broker nyata (RabbitMQ, Kafka, dua worker)**: dijalankan terpisah terhadap stack
+  Docker Compose memakai `scripts/smoke.py` (lihat bagian 4–5), karena membutuhkan broker nyata.
 
 ## 2. Perintah
 
 ```bash
-cd app-a
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-pytest -q
+# Host dengan Python 3.12+ dan dependency dev:
+python3.12 -m pip install -r app-a/requirements-dev.txt -r app-b/requirements-dev.txt
+PYTHON=python3.12 ./scripts/run-tests.sh
 
-cd ../app-b
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-pytest -q
+# Atau tanpa memasang dependency di host (dipakai saat pengujian ini):
+docker run --rm -v "$PWD":/work -w /work python:3.12-slim \
+  bash -c 'pip install -q -r app-a/requirements-dev.txt -r app-b/requirements-dev.txt && PYTHON=python ./scripts/run-tests.sh'
+
+# Uji broker nyata terhadap stack Docker Compose yang sedang jalan:
+python3 scripts/smoke.py
+# atau untuk project Compose terpisah:
+COMPOSE_PROJECT=eai-fresh-test python3 scripts/smoke.py
 ```
 
 Butuh Python 3.12+ (kode memakai sintaks `str | None`, `asyncio`/`aiosqlite`/`aiokafka` sesuai
-`requirements-dev.txt`). `pytest.ini` mengaktifkan `asyncio_mode=auto`.
+`requirements-dev.txt`). `pytest.ini` mengaktifkan `asyncio_mode=auto`. CI
+`.github/workflows/ci.yml` menjalankan tes unit yang sama pada push/PR ke `main` (tanpa broker).
 
-## 3. Daftar tes otomatis (33 fungsi)
+## 3. Daftar tes otomatis (35 fungsi)
 
 ### Aplikasi A — 16 fungsi
 
@@ -48,7 +52,7 @@ Butuh Python 3.12+ (kode memakai sintaks `str | None`, `asyncio`/`aiosqlite`/`ai
 | | `test_failed_outbox_can_be_reset_manually` | Pemulihan manual `FAILED → PENDING` |
 | | `test_retry_delay_is_bounded` | Backoff dibatasi 60 detik |
 
-### Aplikasi B — 17 fungsi
+### Aplikasi B — 19 fungsi
 
 | File | Tes | Yang diverifikasi |
 |---|---|---|
@@ -69,65 +73,77 @@ Butuh Python 3.12+ (kode memakai sintaks `str | None`, `asyncio`/`aiosqlite`/`ai
 | | `test_retry_delay_is_bounded` | Backoff dibatasi |
 | `tests/test_api.py` | `test_login_and_service_token_guards` | Login operator + service token untuk `/v1/sessions` |
 | | `test_participant_role_cannot_operate` | Role peserta tidak bisa aksi operator |
+| | `test_operator_can_create_session` | Operator membuat workshop → 201 `OPEN`, tampil di `/api/sessions` dan `/v1/sessions` |
+| | `test_create_session_requires_operator_and_valid_range` | Anonim 401, peserta 403, waktu selesai ≤ mulai 400 `invalid_time_range`, kapasitas 0 → 422 |
 
-Cakupan terhadap syarat minimal (≥ 8 tes bermakna): terpenuhi — 33 fungsi, mencakup kontrak,
-kapasitas/transisi, idempotensi, version guard, retry/backoff, timeout REST, dan guard auth.
+Cakupan terhadap syarat minimal (≥ 8 tes bermakna): terpenuhi — 35 fungsi, mencakup kontrak,
+kapasitas/transisi, idempotensi, version guard, retry/backoff, timeout REST, guard auth, dan
+fitur tambah workshop.
 
-## 4. Hasil eksekusi (lingkungan penyusunan)
+## 4. Hasil eksekusi
 
-Dieksekusi dengan Python 3.12.16 portabel dan pytest 8.4.2 (venv terpisah di `/tmp`, tidak masuk repo).
+### 4.1 Tes otomatis
+
+Dieksekusi 2026-12-16 dengan image `python:3.12-slim` (Python 3.12.16, dependency dari
+`requirements-dev.txt`, pytest 8.x) di Docker Desktop macOS arm64:
 
 | Perintah | Hasil | Catatan |
 |---|---|---|
-| `pytest -q` (app-a) | **16 passed**, 0 failed (0,26 s) | 1 peringatan deprecation Starlette `TestClient`/httpx; tidak memengaruhi hasil |
-| `pytest -q` (app-b) | **17 passed**, 0 failed (0,35 s) | peringatan sama |
-| `python scripts/gen_proto.py` (A dan B) | OK | stub dibuat, `capacity_pb2`/`capacity_pb2_grpc` + `app.grpc_server` berhasil diimpor |
-| Validasi OpenAPI | OK | kedua `contracts/openapi-*.yaml` lolos `openapi-spec-validator` |
-| Validasi `docker-compose.yml` | OK | YAML terbaca; 6 service terdefinisi |
-| Smoke test REST + gRPC tanpa broker | **13/13 PASS** | lihat tabel di bawah |
+| `scripts/run-tests.sh` → `app-a` | **16 passed**, 0 failed (0,62 s) | 1 warning deprecation Starlette `TestClient`/httpx; tidak memengaruhi hasil |
+| `scripts/run-tests.sh` → `app-b` | **19 passed**, 0 failed (0,62 s) | peringatan sama |
+| `python scripts/gen_proto.py` (A dan B) | OK | stub dibuat dari `contracts/capacity.proto` |
+| `docker compose config --quiet` (`.env.example` dan `.env`) | OK | validasi konfigurasi Compose |
+| `scripts/smoke.py` pada fresh clone (`eai-fresh-test`) | **38/38 PASS** | broker RabbitMQ + Kafka nyata, lihat 4.2 |
 
-Smoke test menjalankan `b-api` (HTTP + gRPC) dan `a-api` sungguhan pada port lokal terpisah,
-dengan database sementara:
+### 4.2 Uji broker nyata & fresh clone (2026-12-16)
 
-| Cek | Hasil |
-|---|---|
-| Health A dan B | PASS |
-| `GET /api/sessions` A → REST B (service token) | PASS, 6 sesi seed |
-| `POST /api/registrations` → 202 + PENDING | PASS |
-| Registrasi PENDING tersimpan di DB A | PASS |
-| Detail tanpa timeline (broker tidak berjalan) | PASS |
-| gRPC `NOT_FOUND` → HTTP 404 `session_not_found` | PASS |
-| Validasi `seats` di luar 1..4 → 422 | PASS |
-| `/v1/sessions` tanpa service token → 401 | PASS |
-| Login operator B | PASS |
-| Command belum diproses tanpa worker | PASS |
-| Aksi operator untuk transaksi yang belum ada di B → 404 | PASS |
+Disalin ke folder baru tanpa `.env`/DB/cache, `cp .env.example .env`,
+`docker compose -p eai-fresh-test up -d --build`, lalu `python3 scripts/smoke.py`:
+**38/38 pengecekan PASS** (diulang, tetap 38/38). Rincian lengkap ada di
+[docs/reproducibility.md](reproducibility.md). Bukti utama:
 
-**Yang belum dieksekusi di mesin penyusunan:** integrasi RabbitMQ/Kafka nyata dan skenario Docker
-Compose, karena Docker/broker tidak tersedia. Bagian 5 harus dijalankan saat demo untuk mengisi bukti.
-Klaim “PASS” di bagian 5 hanya boleh diisi setelah benar-benar dijalankan.
+- Operator membuat workshop `Workshop Fresh Clone` (`201`, `sesi-de42aa1c`), langsung tampil di katalog A.
+- Happy path: `202 PENDING` → worker B → `REGISTERED` → operator `Hadir` → event Kafka → `ATTENDED`,
+  timeline `REGISTERED,ATTENDED`, `correlation_id` sama di A dan B; 2 event Kafka untuk transaksi itu.
+- Penolakan operator: `REJECTED` + alasan sampai di A lewat event.
+- B API dimatikan: katalog A `503 catalog_unavailable`; submit `503 capacity_check_unavailable`
+  dengan `grpc_code: UNAVAILABLE`; `GRPC_DEADLINE_SECONDS=0.0001` → `grpc_code: DEADLINE_EXCEEDED`.
+- Pause worker B: API B tetap hidup, queue `b.registration.commands` menampung 1 pesan dengan
+  0 consumer, A tetap `PENDING`; resume → diproses menjadi `REGISTERED`.
+- Duplikat: 2 salinan dikirim, B mencatat 1 registrasi dan 1 inbox untuk `message_id` itu.
+- Kontrak invalid: tercatat di `failed_messages` (`schema_version command tidak didukung: 99`).
+- Restart `a-api a-worker b-api b-worker`: jumlah baris registrations/outbox/inbox/processed_events/
+  timeline/failed identik sebelum-sesudah; transaksi baru setelah restart tetap `REGISTERED`.
+- Kafka replay: group `demo-replay-1797410977`, DB `/data/replay_read_model.db`, 5 event masuk
+  `replay_events`; group utama `app-a-registration-readmodel` tetap dan offset tidak berubah.
+- Auth/role: tanpa token `401`, token peserta ke endpoint operator `403`.
 
 ## 5. Uji manual end-to-end (Docker Compose)
 
-Isi kolom hasil saat demo. Skrip lengkap ada di README bagian 5.
+Semua baris di bawah sudah diverifikasi pada stack fresh clone (skrip otomatis/curl); skrip
+langkah manual tetap ada di README bagian 5.
 
 | # | Skenario | Bukti yang diharapkan | Hasil |
 |---|---|---|---|
-| 1 | Happy path dua UI | `PENDING → REGISTERED → ATTENDED`, `correlation_id` sama | _isi_ |
-| 2 | B API dimatikan saat katalog | `503 catalog_unavailable`, UI error, tanpa sukses palsu | _isi_ |
-| 3 | gRPC sukses + deadline/error | `grpc_code` tampil; deadline via `GRPC_DEADLINE_SECONDS=0.0001` | _isi_ |
-| 4 | Worker B berhenti | Command menunggu di queue; UI A tetap `PENDING`; pulih setelah start | _isi_ |
-| 5 | Pesan duplikat | Satu registrasi/efek bisnis walau dikirim dua kali | _isi_ |
-| 6 | Kontrak invalid | Masuk `failed_messages` dengan alasan; tampil di UI operator | _isi_ |
-| 7 | Kafka replay | Group `demo-replay-<ts>`, DB terpisah, group utama utuh | _isi_ |
-| 8 | Restart semua service | Data registrasi/timeline/outbox/inbox tetap | _isi_ |
-| 9 | Akses tidak berwenang | 401 tanpa token, 403 role salah, kontrol worker hanya operator | _isi_ |
-| 10 | Pause/resume worker | API B tetap melayani; pesan menumpuk lalu diproses setelah resume | _isi_ |
-| 11 | Penolakan operator | Status `REJECTED` + alasan tampil di UI A | _isi_ |
+| 1 | Happy path dua UI | `PENDING → REGISTERED → ATTENDED`, `correlation_id` sama | **PASS** — UI A/B HTTP 200, transisi lengkap, timeline + correlation sama, 2 event Kafka |
+| 2 | B API dimatikan saat katalog | `503 catalog_unavailable`, UI error, tanpa sukses palsu | **PASS** — `503 catalog_unavailable`; pulih setelah `start b-api` |
+| 3 | gRPC sukses + deadline/error | `grpc_code` tampil; deadline via `GRPC_DEADLINE_SECONDS=0.0001` | **PASS** — `UNAVAILABLE` saat B mati; `DEADLINE_EXCEEDED` dengan deadline 0.0001, keduanya HTTP 503 `capacity_check_unavailable` |
+| 4 | Worker B berhenti | Command menunggu di queue; UI A tetap `PENDING`; pulih setelah start | **PASS** — lewat pause worker: queue 1 pesan/0 consumer, A `PENDING`; resume memproses jadi `REGISTERED` |
+| 5 | Pesan duplikat | Satu registrasi/efek bisnis walau dikirim dua kali | **PASS** — 2 salinan, `registrations=1`, `inbox=1` |
+| 6 | Kontrak invalid | Masuk `failed_messages` dengan alasan; tampil di UI operator | **PASS** — alasan `schema_version command tidak didukung: 99`, tampil di `/api/failed` |
+| 7 | Kafka replay | Group `demo-replay-<ts>`, DB terpisah, group utama utuh | **PASS** — group `demo-replay-1797410977`, 5 event, DB terpisah, offset group utama tetap |
+| 8 | Restart semua service | Data registrasi/timeline/outbox/inbox tetap | **PASS** — jumlah baris DB A dan B identik sebelum/sesudah, transaksi baru tetap diproses |
+| 9 | Akses tidak berwenang | 401 tanpa token, 403 role salah, kontrol worker hanya operator | **PASS** — 401 tanpa token/service token, 403 token peserta di endpoint operator/pause |
+| 10 | Pause/resume worker | API B tetap melayani; pesan menumpuk lalu diproses setelah resume | **PASS** — API B katalog 200 saat dijeda; pesan menumpuk lalu diproses setelah resume |
+| 11 | Penolakan operator | Status `REJECTED` + alasan tampil di UI A | **PASS** — `REJECTED`, alasan `Uji penolakan E2E` + timeline `REJECTED` di A |
 
 ## 6. Keterbatasan pengujian
 
 - Tidak ada tes beban/konkurensi nyata; validasi kapasitas hanya diuji logis dalam transaksi.
-- Integrasi RabbitMQ/Kafka diverifikasi secara manual (bukan testcontainers).
-- Tidak ada tes UI otomatis; UI diverifikasi manual lewat skenario demo.
+- Integrasi RabbitMQ/Kafka diverifikasi dengan skrip smoke terhadap broker nyata, bukan
+  testcontainers di CI.
+- Tidak ada tes UI otomatis (browser); UI diverifikasi manual/HTTP (halaman dan endpoint) serta
+  skenario demo.
 - SQLite satu penulis; perilaku multi-instance API tidak diuji.
+- CI hanya menjalankan unit/contract test; bukti broker nyata ada di dokumen ini dan
+  `docs/reproducibility.md`.

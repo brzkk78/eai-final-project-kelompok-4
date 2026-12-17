@@ -21,6 +21,8 @@ const els = {
   queueFilter: document.getElementById("queue-filter"),
   queueRefresh: document.getElementById("queue-refresh"),
   sessionsRefresh: document.getElementById("sessions-refresh"),
+  sessionForm: document.getElementById("session-form"),
+  sessionFormError: document.getElementById("session-form-error"),
   sessionCards: document.getElementById("session-cards"),
   attendanceTitle: document.getElementById("attendance-title"),
   attendanceSubtitle: document.getElementById("attendance-subtitle"),
@@ -521,6 +523,51 @@ els.tabs.forEach((button) =>
 els.queueFilter.addEventListener("change", () => loadQueue());
 els.queueRefresh.addEventListener("click", () => loadQueue());
 els.sessionsRefresh.addEventListener("click", () => loadSessions());
+
+function showSessionFormError(message) {
+  els.sessionFormError.textContent = message;
+  els.sessionFormError.classList.remove("hidden");
+}
+
+els.sessionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  els.sessionFormError.classList.add("hidden");
+  const title = document.getElementById("session-title").value.trim();
+  const speaker = document.getElementById("session-speaker").value.trim();
+  const room = document.getElementById("session-room").value.trim();
+  const startsRaw = document.getElementById("session-starts").value;
+  const endsRaw = document.getElementById("session-ends").value;
+  const capacity = Number(document.getElementById("session-capacity").value);
+  const startsAt = new Date(startsRaw);
+  const endsAt = new Date(endsRaw);
+  if (!startsRaw || !endsRaw || Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
+    return showSessionFormError("Isi waktu mulai dan selesai dengan benar.");
+  }
+  if (endsAt <= startsAt) {
+    return showSessionFormError("Waktu selesai harus setelah waktu mulai.");
+  }
+  try {
+    const created = await api("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        speaker,
+        room,
+        starts_at: startsAt.toISOString(),
+        ends_at: endsAt.toISOString(),
+        capacity,
+      }),
+    });
+    showBanner(`Workshop "${created.title}" ditambahkan (${created.id}).`, "ok");
+    els.sessionForm.reset();
+    document.getElementById("session-capacity").value = "20";
+    loadSessions(true);
+  } catch (error) {
+    if (error.status === 401) return logout();
+    showSessionFormError(error.message);
+  }
+});
+
 els.opsRefresh.addEventListener("click", () => {
   loadSummary();
   loadWorkerStatus();

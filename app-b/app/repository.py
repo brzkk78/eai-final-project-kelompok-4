@@ -90,6 +90,24 @@ async def get_session(db_path: str, session_id: str):
         await conn.close()
 
 
+async def create_session(
+    db_path: str, *, title: str, speaker: str, room: str,
+    starts_at: str, ends_at: str, capacity: int,
+):
+    session_id = f"sesi-{uuid4().hex[:8]}"
+    conn = await connect(db_path)
+    try:
+        await conn.execute(
+            "INSERT INTO sessions (id, title, speaker, room, starts_at, ends_at, capacity, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN')",
+            (session_id, title, speaker, room, starts_at, ends_at, capacity),
+        )
+        await conn.commit()
+    finally:
+        await conn.close()
+    return await get_session(db_path, session_id)
+
+
 async def capacity_snapshot(db_path: str, session_id: str):
     session = await get_session(db_path, session_id)
     if session is None:

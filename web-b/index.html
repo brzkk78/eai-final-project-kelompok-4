@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Pengelola Peserta Workshop · Kelompok 4</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=2" />
 </head>
 <body>
   <section id="login-view" class="auth-shell">
@@ -78,6 +78,39 @@
       </section>
 
       <section id="tab-sessions" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Tambah Workshop</h2>
+              <p class="muted small">Sesi baru langsung tampil di Aplikasi A untuk pendaftaran.</p>
+            </div>
+          </div>
+          <form id="session-form" class="session-form">
+            <label>Judul workshop
+              <input id="session-title" required minlength="3" maxlength="140" placeholder="Workshop ..." />
+            </label>
+            <label>Pembicara
+              <input id="session-speaker" required minlength="2" maxlength="120" placeholder="Nama pemateri" />
+            </label>
+            <label>Ruang
+              <input id="session-room" required maxlength="60" placeholder="Lab / Auditorium" />
+            </label>
+            <label>Waktu mulai
+              <input id="session-starts" type="datetime-local" required />
+            </label>
+            <label>Waktu selesai
+              <input id="session-ends" type="datetime-local" required />
+            </label>
+            <label>Kapasitas (kursi)
+              <input id="session-capacity" type="number" min="1" max="500" value="20" required />
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="primary">Simpan workshop</button>
+              <p id="session-form-error" class="error hidden"></p>
+            </div>
+          </form>
+        </div>
+
         <div class="panel">
           <div class="panel-head">
             <div>
@@ -188,6 +221,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

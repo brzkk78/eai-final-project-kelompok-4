@@ -2,7 +2,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_STATIC_DIR = str(Path(__file__).resolve().parent.parent / "static")
+DEFAULT_STATIC_DIR = str(Path(__file__).resolve().parents[2] / "web-b")
 
 
 def _env(name: str, default: str) -> str:

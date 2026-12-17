@@ -2,14 +2,14 @@ name: eai-final-group4
 
 services:
   rabbitmq:
-    image: rabbitmq:3.13-management
+    image: rabbitmq:3.13.7-management
     hostname: rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-eai}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-eai-secret-change-me}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-admin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-admin}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -22,12 +22,12 @@ services:
     image: apache/kafka:3.7.1
     hostname: kafka
     ports:
-      - "29092:29092"
+      - "${KAFKA_HOST_PORT:-29092}:29092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${KAFKA_HOST_PORT:-29092}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -47,6 +47,18 @@ services:
       timeout: 10s
       retries: 18
 
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    ports:
+      - "${KAFKA_UI_PORT:-8080}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   a-api:
     build:
       context: .
@@ -59,10 +71,12 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-demo-auth-secret-change-me}
       PARTICIPANT_USER: ${PARTICIPANT_USER:-peserta}
       PARTICIPANT_PASSWORD: ${PARTICIPANT_PASSWORD:-peserta123}
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-eai}:${RABBITMQ_PASSWORD:-eai-secret-change-me}@rabbitmq:5672/
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASSWORD:-admin}@rabbitmq:5672/
       KAFKA_BOOTSTRAP: kafka:9092
+      REST_TIMEOUT_SECONDS: ${REST_TIMEOUT_SECONDS:-2.0}
+      GRPC_DEADLINE_SECONDS: ${GRPC_DEADLINE_SECONDS:-1.5}
     ports:
-      - "8000:8000"
+      - "${A_API_PORT:-8000}:8000"
     volumes:
       - a-data:/data
     healthcheck:
@@ -97,11 +111,11 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-demo-auth-secret-change-me}
       OPERATOR_USER: ${OPERATOR_USER:-operator}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator123}
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-eai}:${RABBITMQ_PASSWORD:-eai-secret-change-me}@rabbitmq:5672/
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASSWORD:-admin}@rabbitmq:5672/
       KAFKA_BOOTSTRAP: kafka:9092
     ports:
-      - "8001:8001"
-      - "50051:50051"
+      - "${B_API_PORT:-8001}:8001"
+      - "${B_GRPC_PORT:-50051}:50051"
     volumes:
       - b-data:/data
     healthcheck:

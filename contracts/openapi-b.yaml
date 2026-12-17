@@ -94,6 +94,30 @@ paths:
                       $ref: "#/components/schemas/Session"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [operator]
+      summary: Tambah workshop (sesi) baru
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionCreate"
+      responses:
+        "201":
+          description: Sesi dibuat dengan status OPEN
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          description: Rentang waktu tidak valid
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422":
+          description: Payload tidak valid (mis. kapasitas <= 0)
   /api/sessions/{session_id}/attendance:
     get:
       tags: [operator]
@@ -456,6 +480,16 @@ components:
       properties:
         username: { type: string }
         password: { type: string, format: password }
+    SessionCreate:
+      type: object
+      required: [title, speaker, room, starts_at, ends_at, capacity]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 140, example: "Workshop Keamanan API" }
+        speaker: { type: string, minLength: 2, maxLength: 120, example: "Dr. Sari Wulandari" }
+        room: { type: string, minLength: 1, maxLength: 60, example: "Lab A-201" }
+        starts_at: { type: string, format: date-time, example: "2026-12-20T02:00:00Z" }
+        ends_at: { type: string, format: date-time, example: "2026-12-20T05:00:00Z" }
+        capacity: { type: integer, minimum: 1, maximum: 500, example: 30 }
     Session:
       type: object
       properties:

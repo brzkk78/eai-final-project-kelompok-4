@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY contracts /contracts
 COPY app-b /app
+COPY web-b /web-b
 ENV CONTRACTS_DIR=/contracts
 
 RUN python scripts/gen_proto.py
